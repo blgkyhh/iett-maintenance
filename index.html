@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>IETT Fleet & Maintenance</title>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@300;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root{--bg:#12151A;--panel:#181C23;--card:#1F242D;--border:#2E3542;--ink:#F2F4F8;--muted:#A6B0C0;--red:#E30613;--yellow:#FFC917;}
+    body.light{--bg:#F6F7F9;--panel:#FFFFFF;--card:#FFFFFF;--border:#E2E6EC;--ink:#14181F;--muted:#5A6577;}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:'Roboto Condensed',Arial,sans-serif;}
+    .wrap{max-width:1360px;margin:0 auto;padding:16px;}
+    .top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 18px;}
+    .brand{display:flex;align-items:center;gap:12px;}
+    .brand img{height:44px;object-fit:contain;}
+    .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0;}
+    .tab{background:var(--panel);color:var(--ink);border:1px solid var(--border);padding:8px 14px;border-radius:10px;cursor:pointer;font-weight:700;}
+    .tab.active{background:var(--yellow);color:#14181F;border-color:var(--yellow);}
+    .layout{display:grid;grid-template-columns:270px 1fr;gap:14px;}
+    .side,.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:14px;}
+    .side label{display:block;font-size:12px;color:var(--muted);margin-top:10px;}
+    .side input,.side select,.side textarea{width:100%;margin-top:4px;padding:7px 9px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--ink);}
+    .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+    .kpi{border-top:4px solid var(--yellow);border-radius:12px;background:var(--card);border:1px solid var(--border);padding:12px 14px;}
+    .kpi.red{border-top-color:var(--red);}
+    .home-grid{display:grid;grid-template-columns:240px 1fr 240px;gap:12px;margin-top:12px;}
+    .stage{position:relative;height:460px;border-radius:14px;border:1px solid var(--border);overflow:hidden;background:var(--panel);}
+    .stage img.bus{position:absolute;left:50%;top:56%;transform:translate(-50%,-50%);width:54%;max-width:640px;z-index:2;filter:drop-shadow(0 20px 24px rgba(0,0,0,.3));}
+    table{width:100%;border-collapse:collapse;font-size:13px;}
+    th,td{padding:8px 10px;border-bottom:1px solid var(--border);text-align:left;}
+    .btn{background:var(--yellow);color:#14181F;border:0;padding:9px 14px;border-radius:8px;font-weight:700;cursor:pointer;margin-top:10px;}
+    @media(max-width:980px){.layout,.home-grid,.grid4,.grid2{grid-template-columns:1fr;}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <img src="assets/logo.jpg" onerror="this.style.display='none'" alt="IETT">
+      <div>
+        <div style="font-size:11px;letter-spacing:2px;color:var(--red);font-weight:700;">IMM • IETT</div>
+        <div style="font-size:24px;font-weight:300;">Keeping Istanbul's buses on the road</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <button class="tab" id="themeBtn">Light mode</button>
+      <button class="tab" id="csvBtn">Export CSV</button>
+    </div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="layout">
+    <aside class="side">
+      <strong>Parameters</strong>
+      <label>Simulated buses: <span id="fleetVal">200</span></label>
+      <input id="fleet" type="range" min="50" max="6850" step="50" value="200">
+      <label>2028 PdM reduction (%): <span id="pdmVal">25</span></label>
+      <input id="pdm" type="range" min="0" max="50" step="5" value="25">
+      <label>Labor rate (TRY/h)</label>
+      <input id="rate" type="number" min="100" max="3000" step="50" value="650">
+      <label>Crow-AMSAA beta: <span id="betaVal">1.3</span></label>
+      <input id="beta" type="range" min="1" max="2" step="0.1" value="1.3">
+    </aside>
+    <main id="view"></main>
+  </div>
+</div>
+<script>
+const MODELS={
+  "Otokar Kent LF":["Diesel / CNG",14000,28000,56000,168000,1.05,"Air suspension & doors"],
+  "Mercedes-Benz Conecto":["Diesel / CNG",15000,30000,60000,180000,0.98,"Gearbox & EGR"],
+  "BMC Procity TR":["Diesel / CNG",12000,24000,48000,150000,1.12,"Cooling & brakes"],
+  "Karsan e-ATA 12":["Electric",18000,36000,72000,216000,0.90,"Thermal & BMS"],
+  "Otokar Kent XL (BRT)":["BRT",10000,20000,40000,120000,1.24,"Articulation & axles"],
+  "Mercedes CapaCity (BRT)":["BRT",12000,24000,48000,144000,1.15,"Differential & stops"]
+};
+const LINES=[["500T","Ikitelli"],["34T","Edirnekapi"],["34BZ","Edirnekapi"],["15F","Hasanpasa"],["E-59","Kagithane"],["76D","Ayazaga"]];
+const PAGES=["Home","Dashboard","Fleet","Risk & Forecast","Work Orders"];
+let activePage="Home",focusModel=Object.keys(MODELS)[0];
+function rng(seed){let s=seed%2147483647;if(s<=0)s+=2147483646;return()=>(s=s*16807%2147483647)/2147483647;}
+function roster(n=120){
+  const r=rng(2026),keys=Object.keys(MODELS),out=[];
+  for(let i=0;i<n;i++){
+    const [line,garage]=LINES[i%LINES.length],model=keys[i%keys.length],m=MODELS[model];
+    const age=1+Math.floor(r()*13),odo=Math.round(age*(45000+r()*35000));
+    const risk=Math.min(99,Math.max(8,+(18+age*4.6*m[5]+(odo/1200000)*28+(r()-.5)*10).toFixed(1)));
+    out.push({bus:`${line}-${1000+i}`,plate:`34 AB ${1000+Math.floor(r()*8999)}`,line,garage,model,cat:m[0],age,odo,risk,note:m[6]});
+  }
+  return out;
+}
+function sim(fleet,pdm,rate){
+  const r=rng(42),scale=fleet/200,rows=[];
+  for(let i=0;i<48;i++){
+    const y=2025+Math.floor(i/12),mo=(i%12)+1,ym=`${y}-${String(mo).padStart(2,'0')}`;
+    const red=1-(pdm/100)*Math.min(1,Math.max(0,(y-2025)/3)),sea=1+0.14*Math.sin(2*Math.PI*(mo-1)/12);
+    const br=Math.max(1,Math.round(18*scale*sea*red+(r()-.5)*2.5));
+    const a=Math.round(26*scale*sea),b=Math.round(12*scale*sea),c=Math.round(5*scale*sea),d=(mo===3||mo===9)?Math.round(scale):0;
+    const hrs=a*6+b*14+c*28+d*96+br*5,cost=hrs*rate+a*8500+b*19000+c*45000+d*175000+br*12500;
+    rows.push({ym,y,mo:String(mo).padStart(2,'0'),period:y===2025?"Past":"Forecast",br,a,b,c,d,hrs,cost});
+  }
+  return rows;
+}
+function mc(fleet,beta,runs=400){
+  const r=rng(7),base=(fleet/200)*14,out=[];
+  for(let i=0;i<48;i++){
+    const y=2025+Math.floor(i/12),mo=(i%12)+1,ym=`${y}-${String(mo).padStart(2,'0')}`;
+    const lam=base*Math.pow((i+1)/12,beta-1)*(1+0.15*Math.sin(2*Math.PI*(mo-1)/12));
+    const arr=[];
+    for(let k=0;k<runs;k++){const L=Math.exp(-lam);let p=1,n=0;do{n++;p*=r();}while(p>L);arr.push(n-1);}
+    arr.sort((a,b)=>a-b);
+    out.push({ym,mean:+(arr.reduce((x,y)=>x+y,0)/runs).toFixed(1),p10:arr[Math.floor(runs*.1)],p90:arr[Math.floor(runs*.9)]});
+  }
+  return out;
+}
+function getOrders(){return JSON.parse(localStorage.getItem("iett_orders")||"[]");}
+function saveOrders(v){localStorage.setItem("iett_orders",JSON.stringify(v));}
+function svgHome(m){
+  const light=document.body.classList.contains("light"),box=light?"#FFFFFF":"#1C1F24",fg=light?"#14181F":"#F3F5F8",sky=light?"#E9EEF4":"#262C36";
+  return `<div class="stage">
+    <svg viewBox="0 0 1280 560" style="position:absolute;inset:0;width:100%;height:100%;z-index:1;">
+      <path d="M0 490 L80 490 L80 455 L95 455 L95 430 L102 430 L102 455 L118 455 L118 490 L190 490 Q235 435 280 490 L350 490 L370 420 L374 375 L378 420 L398 490 L520 490 Q560 445 600 490 L760 490 L772 415 L776 355 L780 415 L795 490 L940 490 Q985 440 1030 490 L1280 490 L1280 560 L0 560 Z" fill="${sky}"/>
+    </svg>
+    <img class="bus" src="assets/bus.png" onerror="this.style.display='none'" alt="Bus">
+    <svg viewBox="0 0 1280 560" style="position:relative;width:100%;height:100%;z-index:3;">
+      <rect x="330" y="66" width="245" height="54" rx="10" fill="${box}" stroke="#FFC917" stroke-width="2"/>
+      <text x="346" y="90" fill="${fg}" font-size="14" font-weight="700">HVAC &amp; Battery</text>
+      <text x="346" y="110" fill="#FFC917" font-size="12">A: ${m[1].toLocaleString()} km</text>
+      <rect x="1010" y="166" width="245" height="54" rx="10" fill="${box}" stroke="#FFC917" stroke-width="2"/>
+      <text x="1026" y="190" fill="${fg}" font-size="14" font-weight="700">Telemetry</text>
+      <text x="1026" y="210" fill="#FFC917" font-size="12">Daily Check</text>
+      <rect x="25" y="242" width="245" height="54" rx="10" fill="${box}" stroke="#E30613" stroke-width="2"/>
+      <text x="41" y="266" fill="${fg}" font-size="14" font-weight="700">Drivetrain</text>
+      <text x="41" y="286" fill="#FF7B82" font-size="12">C: ${m[3].toLocaleString()} km</text>
+      <rect x="25" y="417" width="245" height="54" rx="10" fill="${box}" stroke="#E30613" stroke-width="2"/>
+      <text x="41" y="441" fill="${fg}" font-size="14" font-weight="700">Overhaul</text>
+      <text x="41" y="461" fill="#FF7B82" font-size="12">D: ${m[4].toLocaleString()} km</text>
+    </svg>
+  </div>`;
+}
+function plotTheme(){
+  const light=document.body.classList.contains("light");
+  return {paper_bgcolor:light?"#FFFFFF":"#1F242D",plot_bgcolor:light?"#FAFBFD":"#171B22",font:{color:light?"#14181F":"#F2F4F8"},margin:{t:42,r:16,b:36,l:46}};
+}
+function render(){
+  const fleet=+document.getElementById("fleet").value,pdm=+document.getElementById("pdm").value,rate=+document.getElementById("rate").value,beta=+document.getElementById("beta").value;
+  fleetVal.textContent=fleet;pdmVal.textContent=pdm;betaVal.textContent=beta.toFixed(1);
+  document.getElementById("tabs").innerHTML=PAGES.map(p=>`<button class="tab ${p===activePage?'active':''}" onclick="setPage('${p}')">${p}</button>`).join("");
+  const data=sim(fleet,pdm,rate),ros=roster(),view=document.getElementById("view");
+  if(activePage==="Home"){
+    const m=MODELS[focusModel],sub=ros.filter(x=>x.model===focusModel).sort((a,b)=>b.risk-a.risk),top=sub[0];
+    const days=Math.max(6,Math.round((95-(top?top.risk:50)*0.65)/Math.max(0.5,beta*m[5])));
+    view.innerHTML=`
+      <div class="card" style="display:flex;gap:12px;align-items:center;">
+        <strong>Focus model:</strong>
+        <select id="focusSel" style="max-width:260px;padding:7px;border-radius:8px;border:1px solid var(--border);background:var(--panel);color:var(--ink);">
+          ${Object.keys(MODELS).map(k=>`<option ${k===focusModel?'selected':''}>${k}</option>`).join("")}
+        </select>
+      </div>
+      <div class="home-grid">
+        <div class="card"><b>Intervals</b><p>A: ${m[1].toLocaleString()} km</p><p>B: ${m[2].toLocaleString()} km</p><p>C: ${m[3].toLocaleString()} km</p><p>D: ${m[4].toLocaleString()} km</p></div>
+        ${svgHome(m)}
+        <div class="card"><b style="color:var(--red)">Next window</b><div style="font-size:26px;font-weight:700;margin:6px 0;">${days}-${days+9} days</div><div>Top risk: ${top?`${top.bus} (${top.risk})`:'-'}</div><div style="color:var(--muted);margin-top:8px;">${m[6]}</div></div>
+      </div>
+      <div class="grid4" style="margin-top:12px;">
+        <div class="kpi"><b>6,850 buses</b><div style="color:var(--muted)">2025 reference</div></div>
+        <div class="kpi"><b>365M km</b><div style="color:var(--muted)">Annual distance</div></div>
+        <div class="kpi red"><b>1,420 faults</b><div style="color:var(--muted)">Press reference</div></div>
+        <div class="kpi"><b>6 models</b><div style="color:var(--muted)">Model plans</div></div>
+      </div>`;
+    focusSel.onchange=e=>{focusModel=e.target.value;render();};
+  }else if(activePage==="Dashboard"){
+    const totBr=data.reduce((a,b)=>a+b.br,0),totHrs=data.reduce((a,b)=>a+b.hrs,0),totCost=data.reduce((a,b)=>a+b.cost,0);
+    view.innerHTML=`
+      <div class="grid4">
+        <div class="kpi red"><b>${totBr.toLocaleString()}</b><div>Total breakdowns</div></div>
+        <div class="kpi"><b>${Math.round(totHrs).toLocaleString()}</b><div>Labor hours</div></div>
+        <div class="kpi"><b>${Math.round(totCost/1e6).toLocaleString()}M TRY</b><div>Total cost</div></div>
+        <div class="kpi"><b>${fleet}</b><div>Simulated fleet</div></div>
+      </div>
+      <div class="card" style="margin-top:12px;"><div id="cLine" style="height:320px;"></div></div>
+      <div class="grid2" style="margin-top:12px;"><div class="card"><div id="cBar" style="height:300px;"></div></div><div class="card"><div id="cHeat" style="height:300px;"></div></div></div>`;
+    Plotly.newPlot("cLine",[{x:data.map(d=>d.ym),y:data.map(d=>d.br),mode:"lines+markers",line:{color:"#E30613"}}],{...plotTheme(),title:"Monthly Breakdowns"});
+    Plotly.newPlot("cBar",["a","b","c","d"].map(k=>({x:data.map(d=>d.ym),y:data.map(d=>d[k]),name:k.toUpperCase(),type:"bar"})),{...plotTheme(),barmode:"stack",title:"Planned Services"});
+    const yrs=[2025,2026,2027,2028],mos=["01","02","03","04","05","06","07","08","09","10","11","12"];
+    const z=yrs.map(y=>mos.map(m=>(data.find(d=>d.y===y&&d.mo===m)||{}).br||0));
+    Plotly.newPlot("cHeat",[{z,x:mos,y:yrs,type:"heatmap",colorscale:[[0,"#FFC917"],[1,"#E30613"]]}],{...plotTheme(),title:"Breakdown Heatmap"});
+  }else if(activePage==="Fleet"){
+    view.innerHTML=`<div class="card"><table><thead><tr><th>Bus</th><th>Plate</th><th>Line</th><th>Model</th><th>Age</th><th>Risk</th></tr></thead><tbody>${
+      ros.slice(0,30).map(x=>`<tr><td>${x.bus}</td><td>${x.plate}</td><td>${x.line}</td><td>${x.model}</td><td>${x.age}y</td><td>${x.risk}</td></tr>`).join("")
+    }</tbody></table></div>`;
+  }else if(activePage==="Risk & Forecast"){
+    const mcd=mc(fleet,beta);
+    view.innerHTML=`<div class="card"><div id="cMc" style="height:340px;"></div></div><div class="card" style="margin-top:12px;"><table><thead><tr><th>Bus</th><th>Plate</th><th>Model</th><th>Risk</th><th>Focus</th></tr></thead><tbody>${
+      ros.sort((a,b)=>b.risk-a.risk).slice(0,15).map(x=>`<tr><td>${x.bus}</td><td>${x.plate}</td><td>${x.model}</td><td>${x.risk}</td><td>${x.note}</td></tr>`).join("")
+    }</tbody></table></div>`;
+    Plotly.newPlot("cMc",[
+      {x:mcd.map(d=>d.ym),y:mcd.map(d=>d.p90),line:{width:0},showlegend:false},
+      {x:mcd.map(d=>d.ym),y:mcd.map(d=>d.p10),fill:"tonexty",fillcolor:"rgba(227,6,19,.18)",line:{width:0},name:"P10-P90"},
+      {x:mcd.map(d=>d.ym),y:mcd.map(d=>d.mean),mode:"lines+markers",line:{color:"#E30613",width:3},name:"NHPP Mean"}
+    ],{...plotTheme(),title:`Crow-AMSAA (beta=${beta.toFixed(1)}) + Monte Carlo`});
+  }else{
+    const list=getOrders();
+    view.innerHTML=`<div class="card"><div class="grid2">
+      <div><label>Bus</label><input id="oBus" placeholder="500T-1001"></div>
+      <div><label>Owner</label><input id="oOwner" placeholder="Engineer name"></div>
+    </div><label>Notes</label><textarea id="oNotes"></textarea><button class="btn" id="oSave">Save Order</button></div>
+    <div class="card" style="margin-top:12px;"><table><thead><tr><th>Bus</th><th>Owner</th><th>Notes</th></tr></thead><tbody>${
+      list.map(o=>`<tr><td>${o.bus}</td><td>${o.owner}</td><td>${o.notes}</td></tr>`).join("")
+    }</tbody></table></div>`;
+    oSave.onclick=()=>{if(!oOwner.value.trim())return;list.unshift({bus:oBus.value||"500T-1000",owner:oOwner.value.trim(),notes:oNotes.value});saveOrders(list);render();};
+  }
+}
+window.setPage=p=>{activePage=p;render();};
+themeBtn.onclick=()=>{document.body.classList.toggle("light");themeBtn.textContent=document.body.classList.contains("light")?"Dark mode":"Light mode";render();};
+csvBtn.onclick=()=>{
+  const d=sim(+fleet.value,+pdm.value,+rate.value);
+  const csv="month,period,breakdowns,cost_try\n"+d.map(r=>`${r.ym},${r.period},${r.br},${r.cost}`).join("\n");
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.download="iett_sim.csv";a.click();
+};
+["fleet","pdm","rate","beta"].forEach(id=>document.getElementById(id).oninput=render);
+render();
+</script>
+</body>
+</html>
